@@ -1,5 +1,6 @@
 import os, smtplib
 from email.mime.text import MIMEText
+from dotenv import load_dotenv
 from db import get_secret
 load_dotenv()
 
