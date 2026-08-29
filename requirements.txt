@@ -12,8 +12,6 @@ ftfy
 emoji
 spacy
 torch
-torchvision
-torchaudio
 stopwordsiso
 transformers
 langdetect
