@@ -1,3 +1,4 @@
+opencv-python-headless
 python-dotenv
 google-generativeai
 psycopg2-binary
@@ -21,8 +22,7 @@ vaderSentiment
 pyngrok
 fastapi
 uvicorn
-deepface>=0.0.93
 tf-keras
-opencv-python-headless
 gdown
 retina-face
+deepface>=0.0.93
