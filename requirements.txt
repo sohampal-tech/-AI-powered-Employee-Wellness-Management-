@@ -21,6 +21,8 @@ vaderSentiment
 pyngrok
 fastapi
 uvicorn
-deepface
+deepface>=0.0.93
 tf-keras
-opencv-python==4.10.0.84
+opencv-python-headless
+gdown
+retina-face

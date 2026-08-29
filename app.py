@@ -1491,8 +1491,8 @@ if st.session_state.token and st.session_state.page != "welcome":
                             }
                             st.success(f"Facial expression analyzed: **{dominant_emotion}** ({calibrated_scores[dominant_emotion]:.1f}%)")
 
-                        except ImportError:
-                            st.error("DeepFace is not installed. Run: `pip install deepface`")
+                        except ImportError as err:
+                            st.error(f"DeepFace or required dependencies could not be loaded: {err}")
                         except Exception as e:
                             st.error(f"Could not process facial features: {e}.")
 
