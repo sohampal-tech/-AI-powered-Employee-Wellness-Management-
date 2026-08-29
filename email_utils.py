@@ -1,11 +1,12 @@
 import os, smtplib
 from email.mime.text import MIMEText
-from dotenv import load_dotenv
+from db import get_secret
 load_dotenv()
 
-HOST, PORT = "smtp.gmail.com", 587
-EMAIL = os.getenv("SMTP_EMAIL")
-APP_PW = os.getenv("SMTP_APP_PASSWORD")
+HOST = get_secret("SMTP_HOST", "smtp.gmail.com")
+PORT = int(get_secret("SMTP_PORT", 587))
+EMAIL = get_secret("SMTP_EMAIL")
+APP_PW = get_secret("SMTP_APP_PASSWORD")
 
 def send_otp(to_email, code, purpose):
     subject = "Your Verification Code" if purpose == "signup" else "Your Password Reset Code"

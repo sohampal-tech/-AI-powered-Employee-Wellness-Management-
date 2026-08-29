@@ -1,10 +1,10 @@
 import os, jwt, bcrypt, random, string
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
-from db import cursor
+from db import cursor, get_secret
 load_dotenv()
 
-SECRET = os.getenv("JWT_SECRET")
+SECRET = get_secret("JWT_SECRET", "default_secret_key_change_in_production")
 
 def hash_pw(pw): return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
 def check_pw(pw, h): return bcrypt.checkpw(pw.encode(), h.encode())

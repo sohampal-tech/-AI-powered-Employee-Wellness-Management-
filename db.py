@@ -4,13 +4,34 @@ from contextlib import contextmanager
 from dotenv import load_dotenv
 load_dotenv()
 
-CFG = dict(host=os.getenv("DB_HOST"), port=os.getenv("DB_PORT", "5432"),
-           dbname=os.getenv("DB_NAME"), user=os.getenv("DB_USER"),
-           password=os.getenv("DB_PASSWORD"), sslmode="require")
+def get_secret(key, default=None):
+    val = os.getenv(key)
+    if val is not None and val != "":
+        return val
+    try:
+        import streamlit as st
+        if key in st.secrets:
+            return str(st.secrets[key])
+    except Exception:
+        pass
+    return default
+
+def get_db_cfg():
+    return dict(
+        host=get_secret("DB_HOST"),
+        port=get_secret("DB_PORT", "5432"),
+        dbname=get_secret("DB_NAME"),
+        user=get_secret("DB_USER"),
+        password=get_secret("DB_PASSWORD"),
+        sslmode="require"
+    )
 
 @contextmanager
 def cursor(commit=False):
-    conn = psycopg2.connect(**CFG)
+    cfg = get_db_cfg()
+    if not cfg["host"] or not cfg["user"] or not cfg["password"]:
+        raise RuntimeError("Database configuration missing! Please add DB credentials (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) to your .env file or Streamlit Cloud Secrets.")
+    conn = psycopg2.connect(**cfg)
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
         yield cur
