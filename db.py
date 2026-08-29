@@ -5,15 +5,30 @@ from dotenv import load_dotenv
 load_dotenv()
 
 def get_secret(key, default=None):
-    val = os.getenv(key)
-    if val is not None and val != "":
-        return val
+    # 1. Environment variables (e.g. DB_HOST, db_host)
+    for k in (key, key.upper(), key.lower()):
+        val = os.getenv(k)
+        if val is not None and str(val).strip() != "":
+            return str(val).strip()
+
+    # 2. Streamlit secrets
     try:
         import streamlit as st
-        if key in st.secrets:
-            return str(st.secrets[key])
+        # Top-level direct check
+        for k in (key, key.upper(), key.lower()):
+            if k in st.secrets:
+                return str(st.secrets[k]).strip()
+        # Nested tables like [postgres], [database], [db]
+        for section in ("postgres", "postgresql", "database", "db"):
+            if section in st.secrets and hasattr(st.secrets[section], "get"):
+                sec = st.secrets[section]
+                for k in (key, key.upper(), key.lower()):
+                    v = sec.get(k)
+                    if v is not None and str(v).strip() != "":
+                        return str(v).strip()
     except Exception:
         pass
+
     return default
 
 def get_db_cfg():
@@ -30,7 +45,14 @@ def get_db_cfg():
 def cursor(commit=False):
     cfg = get_db_cfg()
     if not cfg["host"] or not cfg["user"] or not cfg["password"]:
-        raise RuntimeError("Database configuration missing! Please add DB credentials (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) to your .env file or Streamlit Cloud Secrets.")
+        msg = ("Database credentials are missing on Streamlit Cloud! "
+               "Please go to your Streamlit Cloud dashboard -> Settings -> Secrets and paste the DB configuration.")
+        try:
+            import streamlit as st
+            st.error(f"⚠️ **Configuration Error**: {msg}")
+        except Exception:
+            pass
+        raise RuntimeError(msg)
     conn = psycopg2.connect(**cfg)
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
