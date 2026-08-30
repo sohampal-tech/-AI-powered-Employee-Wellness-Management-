@@ -45,8 +45,8 @@ def get_db_cfg():
 def cursor(commit=False):
     cfg = get_db_cfg()
     if not cfg["host"] or not cfg["user"] or not cfg["password"]:
-        msg = ("Database credentials are missing on Streamlit Cloud! "
-               "Please go to your Streamlit Cloud dashboard -> Settings -> Secrets and paste the DB configuration.")
+        msg = ("Database credentials are missing! "
+               "Please configure DB secrets (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD, DB_PORT) in your Space/Cloud Settings (Variables and secrets) or .env file.")
         try:
             import streamlit as st
             st.error(f"⚠️ **Configuration Error**: {msg}")
