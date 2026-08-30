@@ -286,22 +286,122 @@ def inject_css():
     """
     st.markdown(clean_html(css), unsafe_allow_html=True)
 
-def donut_chart(counts: dict, size=2.6):
+def donut_chart(counts: dict, size=3.8):
     labels, values, colors = [], [], []
+    total = sum(counts.values())
     for k, v in counts.items():
         if v > 0:
-            labels.append(k); values.append(v)
+            labels.append(f"{k} ({v})")
+            values.append(v)
             colors.append(style_for(k)["color"])
     if not values:
         return None
     fig, ax = plt.subplots(figsize=(size, size))
-    ax.pie(values, colors=colors, startangle=90, wedgeprops=dict(width=0.38, edgecolor="white", linewidth=2))
+    fig.patch.set_facecolor('#ffffff')
+    ax.set_facecolor('#ffffff')
+    wedges, texts, autotexts = ax.pie(
+        values,
+        labels=labels,
+        colors=colors,
+        autopct='%1.0f%%',
+        pctdistance=0.75,
+        startangle=140,
+        wedgeprops=dict(width=0.42, edgecolor="white", linewidth=2.5),
+        textprops=dict(fontsize=9, fontweight='bold', color='#1E1E2F')
+    )
+    for at in autotexts:
+        at.set_color('#ffffff')
+        at.set_fontsize(9.0)
+        at.set_fontweight('bold')
+    
+    ax.text(0, 0, f"{total}\nTotal", ha='center', va='center', fontsize=11, fontweight='800', color='#1E1E2F')
     ax.set(aspect="equal")
-    fig.patch.set_alpha(0.0)
+    plt.tight_layout()
+    return fig
+
+def render_dashboard_trend_chart(trend_data: dict):
+    if not trend_data:
+        return None
+    dates = list(trend_data.keys())
+    values = list(trend_data.values())
+    if len(dates) == 0:
+        return None
+
+    fig, ax = plt.subplots(figsize=(6.6, 3.8))
+    fig.patch.set_facecolor('#ffffff')
+    ax.set_facecolor('#FAF9FE')
+
+    formatted_dates = []
+    for d_str in dates:
+        try:
+            dt = datetime.strptime(d_str[:10], "%Y-%m-%d")
+            formatted_dates.append(dt.strftime("%b %d"))
+        except Exception:
+            formatted_dates.append(str(d_str)[-5:])
+
+    ax.plot(formatted_dates, values, color='#6C5CE7', linewidth=2.8, marker='o', markersize=7, markerfacecolor='#ffffff', markeredgewidth=2.2, markeredgecolor='#6C5CE7', zorder=4)
+    ax.fill_between(formatted_dates, values, 0, color='#6C5CE7', alpha=0.15, zorder=2)
+    ax.axhline(0, color='#CBD5E1', linestyle='--', linewidth=1.2, zorder=1)
+
+    ax.set_yticks([-2, -1, 0, 1, 2])
+    ax.set_yticklabels(['Distress', 'Low', 'Neutral', 'Happy', 'Amazing'], fontsize=9, fontweight='bold', color='#4A5568')
+    ax.set_ylim(-2.4, 2.4)
+    ax.tick_params(colors='#4A5568', labelsize=9)
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.spines['left'].set_color('#EAE6FA')
+    ax.spines['bottom'].set_color('#EAE6FA')
+    ax.grid(axis='y', linestyle=':', alpha=0.5, color='#CBD5E1', zorder=0)
+
+    if len(formatted_dates) > 5:
+        plt.xticks(rotation=28, ha='right')
+
+    plt.tight_layout()
+    return fig
+
+def render_day_of_week_chart(history: list):
+    if not history:
+        return None
+    days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    day_counts = {d: 0 for d in days}
+    for h in history:
+        d = h.get("mood_date")
+        if d:
+            if isinstance(d, str):
+                try:
+                    d = datetime.strptime(d[:10], "%Y-%m-%d").date()
+                except Exception:
+                    continue
+            day_name = d.strftime("%a")
+            if day_name in day_counts:
+                day_counts[day_name] += 1
+
+    fig, ax = plt.subplots(figsize=(6.2, 3.2))
+    fig.patch.set_facecolor('#ffffff')
+    ax.set_facecolor('#FAF9FE')
+
+    max_v = max(day_counts.values()) if day_counts else 1
+    bar_colors = ['#6C5CE7' if day_counts[d] == max_v and max_v > 0 else '#C7C2F8' for d in days]
+    bars = ax.bar(days, [day_counts[d] for d in days], color=bar_colors, width=0.52, edgecolor='#E2E8F0', linewidth=1, zorder=3)
+    ax.set_ylabel("Check-Ins", fontsize=9.5, fontweight='bold', color='#1E1E2F')
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.spines['left'].set_color('#EAE6FA')
+    ax.spines['bottom'].set_color('#EAE6FA')
+    ax.tick_params(colors='#1E1E2F', labelsize=9.5)
+    ax.grid(axis='y', linestyle=':', alpha=0.5, color='#CBD5E1', zorder=0)
+
+    ax.set_ylim(0, max(4, max_v + 1.5))
+    for bar in bars:
+        h = bar.get_height()
+        if h > 0:
+            ax.text(bar.get_x() + bar.get_width()/2., h + 0.15, f"{int(h)}", ha='center', va='bottom', fontsize=9, fontweight='bold', color='#1E1E2F')
+
+    plt.tight_layout()
     return fig
 
 def render_colored_emotion_bar_chart(emotion_scores: dict):
-    """Renders a beautiful multi-colored bar chart with distinct colors and emojis for each emotion."""
+    """Renders a beautiful multi-colored bar chart with distinct colors and clean labels for each emotion."""
     if not emotion_scores:
         return None
 
@@ -309,11 +409,6 @@ def render_colored_emotion_bar_chart(emotion_scores: dict):
         "Happy": "#00B894", "Surprise": "#0984E3", "Neutral": "#6C5CE7",
         "Sad": "#FD79A8", "Angry": "#D63031", "Fear": "#E17055",
         "Disgust": "#8395A7", "Stress": "#FF7675"
-    }
-    emoji_map = {
-        "Happy": "😄", "Surprise": "😲", "Neutral": "🙂",
-        "Sad": "😟", "Angry": "😠", "Fear": "😨",
-        "Disgust": "🤢", "Stress": "⚡"
     }
 
     labels = []
@@ -323,8 +418,7 @@ def render_colored_emotion_bar_chart(emotion_scores: dict):
         name = k.capitalize()
         val = float(v)
         display_val = val * 100.0 if (val <= 1.0 and any(float(x) <= 1.0 for x in emotion_scores.values())) else val
-        emo_icon = emoji_map.get(name, "🎭")
-        labels.append(f"{emo_icon} {name}")
+        labels.append(name)
         values.append(display_val)
         colors.append(color_map.get(name, "#6C5CE7"))
 
@@ -432,7 +526,7 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
 
     sorted_items = sort_items(list(scores_dict.items()), sort_order)
     raw_labels = [item[0] for item in sorted_items]
-    labels_with_emoji = [f"{emotion_emojis.get(lbl, '🎭')} {lbl}" for lbl in raw_labels]
+    labels_with_emoji = raw_labels
     values = [item[1] for item in sorted_items]
     colors = [color_map.get(lbl, "#6C5CE7") for lbl in raw_labels]
     clean_order_title = sort_order.split("(")[0].strip()
@@ -466,7 +560,7 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
         if not filtered:
             filtered = sorted_items
         d_raw_labels = [item[0] for item in filtered]
-        d_labels = [f"{emotion_emojis.get(lbl, '')} {lbl}" for lbl in d_raw_labels]
+        d_labels = d_raw_labels
         d_values = [item[1] for item in filtered]
         d_colors = [color_map.get(lbl, "#6C5CE7") for lbl in d_raw_labels]
 
@@ -487,7 +581,7 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
 
         dom_emo = max(scores_dict, key=scores_dict.get)
         dom_score = scores_dict[dom_emo]
-        ax.text(0, 0, f"{emotion_emojis.get(dom_emo, '')}\n{dom_emo}\n{dom_score:.1f}%",
+        ax.text(0, 0, f"{dom_emo}\n{dom_score:.1f}%",
                 ha='center', va='center', fontsize=11, fontweight='bold', color='#1E1E2F')
 
         ax.set_title(f"Emotion Proportion Breakdown ({clean_order_title})", fontsize=13, fontweight='bold', color='#1E1E2F', pad=14)
@@ -496,7 +590,7 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
 
     elif "Radar Chart" in chart_type:
         r_raw_labels = list(raw_labels)
-        r_labels = [f"{emotion_emojis.get(lbl, '')} {lbl}" for lbl in r_raw_labels]
+        r_labels = r_raw_labels
         r_values = list(values)
         num_vars = len(r_labels)
 
@@ -522,11 +616,11 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
         neu = scores_dict.get("Neutral", 0)
         neg = scores_dict.get("Sad", 0) + scores_dict.get("Angry", 0) + scores_dict.get("Fear", 0) + scores_dict.get("Disgust", 0)
 
-        cat_dict = {"😄 Positive\n(Happy, Surprise)": pos, "🙂 Neutral\n(Calm Focus)": neu, "😟 Distress\n(Angry, Sad, Fear, Disgust)": neg}
+        cat_dict = {"Positive\n(Happy, Surprise)": pos, "Neutral\n(Calm Focus)": neu, "Distress\n(Angry, Sad, Fear, Disgust)": neg}
         if "Ascending" in sort_order:
             cat_sorted = sorted(cat_dict.items(), key=lambda x: x[1])
         elif "Valence" in sort_order:
-            cat_sorted = [("😄 Positive\n(Happy, Surprise)", pos), ("🙂 Neutral\n(Calm Focus)", neu), ("😟 Distress\n(Angry, Sad, Fear, Disgust)", neg)]
+            cat_sorted = [("Positive\n(Happy, Surprise)", pos), ("Neutral\n(Calm Focus)", neu), ("Distress\n(Angry, Sad, Fear, Disgust)", neg)]
         else:
             cat_sorted = sorted(cat_dict.items(), key=lambda x: x[1], reverse=True)
 
@@ -560,7 +654,7 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
         baseline = 100.0 / max(1, len(scores_dict))
         delta_items = [(lbl, val - baseline) for lbl, val in zip(raw_labels, values)]
 
-        d_labels = [f"{emotion_emojis.get(item[0], '')} {item[0]}" for item in delta_items]
+        d_labels = [item[0] for item in delta_items]
         d_vals = [item[1] for item in delta_items]
         d_colors = [
             "#00B894" if v > 0 and item[0] in ("Happy", "Surprise") else (
@@ -651,6 +745,17 @@ def render_facial_emotion_chart(emotion_scores: dict, chart_type: str, sort_orde
 
     return None
 
+
+def show_pyplot(fig):
+    """Safely renders a matplotlib figure and frees memory immediately to prevent Streamlit Cloud OOM."""
+    if fig is not None:
+        try:
+            st.pyplot(fig, clear_figure=True)
+        finally:
+            try:
+                plt.close(fig)
+            except Exception:
+                pass
 
 def metric_tile(label, value, sub=None):
     sub_html = f"<div class='mm-sub'>{sub}</div>" if sub else ""
@@ -914,7 +1019,7 @@ if st.session_state.token and st.session_state.page != "welcome":
                                     st.progress(max(0.0, min(1.0, (scores['compound'] + 1) / 2)), text=f"Compound Score: {scores['compound']:.3f}")
                                     fig_emo = render_colored_emotion_bar_chart(r["emotion_scores"])
                                     if fig_emo:
-                                        st.pyplot(fig_emo)
+                                        show_pyplot(fig_emo)
                                     else:
                                         st.bar_chart(r["emotion_scores"])
                                     if r.get("emoji_list"):
@@ -989,7 +1094,7 @@ if st.session_state.token and st.session_state.page != "welcome":
                                         st.progress(max(0.0, min(1.0, (scores['compound'] + 1) / 2)), text=f"Compound Score: {scores['compound']:.3f}")
                                         fig_emo = render_colored_emotion_bar_chart(r["emotion_scores"])
                                         if fig_emo:
-                                            st.pyplot(fig_emo)
+                                            show_pyplot(fig_emo)
                                         else:
                                             st.bar_chart(r["emotion_scores"])
                                         if r.get("emoji_list"):
@@ -1175,26 +1280,49 @@ if st.session_state.token and st.session_state.page != "welcome":
                             help="Download complete chat session as Markdown"
                         )
                 with c_stat:
-                    with st.popover("🆘 Crisis Help", use_container_width=True):
-                        st.markdown("### 24/7 Confidential Crisis Support")
-                        st.markdown(
-                            "If you or someone you know is in acute distress:\n\n"
-                            "• **India (AASRA):** 📞 `+91-9820466726` (24/7 Free)\n"
-                            "• **India (Vandrevala Foundation):** 📞 `+91-9999666555`\n"
-                            "• **US / Canada (Crisis Lifeline):** 📞 `988` (Call or Text)\n"
-                            "• **UK (Samaritans):** 📞 `116 123`\n"
-                            "• **Corporate EAP:** Contact your company HR for confidential employee counseling."
-                        )
+                    if hasattr(st, "popover"):
+                        with st.popover("🆘 Crisis Help", use_container_width=True):
+                            st.markdown("### 24/7 Confidential Crisis Support")
+                            st.markdown(
+                                "If you or someone you know is in acute distress:\n\n"
+                                "• **India (AASRA):** 📞 `+91-9820466726` (24/7 Free)\n"
+                                "• **India (Vandrevala Foundation):** 📞 `+91-9999666555`\n"
+                                "• **US / Canada (Crisis Lifeline):** 📞 `988` (Call or Text)\n"
+                                "• **UK (Samaritans):** 📞 `116 123`\n"
+                                "• **Corporate EAP:** Contact your company HR for confidential employee counseling."
+                            )
+                    else:
+                        with st.expander("🆘 Crisis Help"):
+                            st.markdown("### 24/7 Confidential Crisis Support")
+                            st.markdown(
+                                "If you or someone you know is in acute distress:\n\n"
+                                "• **India (AASRA):** 📞 `+91-9820466726` (24/7 Free)\n"
+                                "• **India (Vandrevala Foundation):** 📞 `+91-9999666555`\n"
+                                "• **US / Canada (Crisis Lifeline):** 📞 `988` (Call or Text)\n"
+                                "• **UK (Samaritans):** 📞 `116 123`\n"
+                                "• **Corporate EAP:** Contact your company HR for confidential employee counseling."
+                            )
 
             # --- Coaching Track Selector Tabs ---
             st.markdown("<div style='margin-top:14px; margin-bottom:6px; font-size:12.5px; font-weight:700; color:#4A5568;'>🎯 Select Focus Track:</div>", unsafe_allow_html=True)
             track_options = list(COACHING_TRACKS.keys())
-            selected_track = st.segmented_control(
-                "Coaching Track",
-                track_options,
-                default=st.session_state.coaching_track if st.session_state.coaching_track in track_options else track_options[0],
-                label_visibility="collapsed"
-            )
+            default_val = st.session_state.coaching_track if st.session_state.coaching_track in track_options else track_options[0]
+            if hasattr(st, "segmented_control"):
+                selected_track = st.segmented_control(
+                    "Coaching Track",
+                    track_options,
+                    default=default_val,
+                    label_visibility="collapsed"
+                )
+            else:
+                default_idx = track_options.index(default_val) if default_val in track_options else 0
+                selected_track = st.radio(
+                    "Coaching Track",
+                    track_options,
+                    index=default_idx,
+                    horizontal=True,
+                    label_visibility="collapsed"
+                )
             if selected_track and selected_track != st.session_state.coaching_track:
                 st.session_state.coaching_track = selected_track
                 st.rerun()
@@ -1304,7 +1432,10 @@ if st.session_state.token and st.session_state.page != "welcome":
                                 st.info(f"💡 Recommended Focus Track: **{rec_track}**")
 
             # --- Chat Message Thread & Empty State ---
-            chat_container = st.container(height=480)
+            try:
+                chat_container = st.container(height=480)
+            except (TypeError, AttributeError):
+                chat_container = st.container()
             with chat_container:
                 if not st.session_state.chat_history:
                     st.markdown(
@@ -1414,16 +1545,21 @@ if st.session_state.token and st.session_state.page != "welcome":
                             from deepface import DeepFace
                             import numpy as np
                             from PIL import Image
+                            import gc
 
                             image = Image.open(target_image)
                             if image.mode == "RGBA":
                                 image = image.convert("RGB")
 
+                            # Downscale high-resolution images to max 480px to save RAM on Streamlit Cloud
+                            image.thumbnail((480, 480))
+
                             # Apply adaptive contrast enhancement for clearer facial features
                             enhanced_img_array = enhance_facial_image(image)
                             raw_img_array = np.array(image)
 
-                            detector_backends = ["retinaface", "ssd", "opencv"]
+                            # Use lightweight opencv / ssd backends to avoid downloading 120MB+ retinaface model and OOM crash
+                            detector_backends = ["opencv", "ssd"]
                             analysis = None
                             used_backend = None
                             face_detected = False
@@ -1490,6 +1626,9 @@ if st.session_state.token and st.session_state.page != "welcome":
                                 "sensitivity_mode": sensitivity_mode
                             }
                             st.success(f"Facial expression analyzed: **{dominant_emotion}** ({calibrated_scores[dominant_emotion]:.1f}%)")
+
+                            # Explicit garbage collection to free memory
+                            gc.collect()
 
                         except ImportError as err:
                             st.error(f"DeepFace or required dependencies could not be loaded: {err}")
@@ -1576,63 +1715,292 @@ if st.session_state.token and st.session_state.page != "welcome":
             st.markdown("</div>", unsafe_allow_html=True)
 
         elif section == "Dashboard":
-            history = get_user_mood_history(user["id"], limit=200)
-            if not history:
-                st.info("No logs available yet.")
+            history_all_raw = get_user_mood_history(user["id"], limit=500)
+            if not history_all_raw:
+                st.markdown(
+                    clean_html("""
+                    <div style='background:#ffffff; border-radius:18px; padding:36px; text-align:center; border:1px solid #EAE6FA; box-shadow:0 6px 24px rgba(108,92,231,0.06);'>
+                        <div style='font-size:42px; margin-bottom:12px;'>📊</div>
+                        <div style='font-size:20px; font-weight:800; color:#1E1E2F;'>No Mood Logs Recorded Yet</div>
+                        <div style='font-size:14px; color:#6C757D; max-width:460px; margin:8px auto 20px auto;'>
+                            Complete a quick mood check-in, journal entry, or facial scan to see your rich wellness analytics, mood trajectories, and AI coach recommendations.
+                        </div>
+                    </div>
+                    """),
+                    unsafe_allow_html=True
+                )
             else:
-                st.markdown('<div class="mm-card">', unsafe_allow_html=True)
+                # --- Filter Header ---
+                f_col1, f_col2 = st.columns([2.0, 1.4])
+                with f_col1:
+                    st.markdown(
+                        clean_html(f"""
+                        <div style='display:flex; align-items:center; gap:12px; margin-bottom:12px;'>
+                            <div style='width:42px; height:42px; background:linear-gradient(135deg, {PRIMARY_PURPLE}, #0984E3); border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:22px; color:#ffffff;'>
+                                📊
+                            </div>
+                            <div>
+                                <div style='font-size:20px; font-weight:800; color:{TEXT_MAIN};'>
+                                    Personal Wellness & Mood Analytics
+                                </div>
+                                <div style='font-size:12.5px; color:{TEXT_MUTED};'>
+                                    Track emotional resilience, sentiment trajectories, and behavioral rhythms.
+                                </div>
+                            </div>
+                        </div>
+                        """),
+                        unsafe_allow_html=True
+                    )
+                with f_col2:
+                    filter_range = st.radio(
+                        "Time Window",
+                        ["Past 7 Days", "Past 30 Days", "Past 90 Days", "All Time"],
+                        index=1,
+                        horizontal=True,
+                        label_visibility="collapsed"
+                    )
+
+                # Filter history by selected range
+                today = date.today()
+                if filter_range == "Past 7 Days":
+                    cutoff = today - pd.Timedelta(days=7)
+                    history = [h for h in history_all_raw if h["mood_date"] >= cutoff]
+                elif filter_range == "Past 30 Days":
+                    cutoff = today - pd.Timedelta(days=30)
+                    history = [h for h in history_all_raw if h["mood_date"] >= cutoff]
+                elif filter_range == "Past 90 Days":
+                    cutoff = today - pd.Timedelta(days=90)
+                    history = [h for h in history_all_raw if h["mood_date"] >= cutoff]
+                else:
+                    history = history_all_raw
+
+                if not history:
+                    history = history_all_raw
+
+                # --- 4 Executive KPI Metric Cards ---
+                pos_count = sum(1 for h in history if h["sentiment"] in ("Amazing", "Happy", "Very Happy", "Positive"))
+                tot_count = len(history)
+                overall_score = int(100 * pos_count / tot_count) if tot_count > 0 else 0
+
                 counts = {label: 0 for label in MOOD_LABELS}
                 for h in history:
-                    if h["sentiment"] in counts: counts[h["sentiment"]] += 1
+                    if h["sentiment"] in counts:
+                        counts[h["sentiment"]] += 1
+                dom_mood = max(counts, key=counts.get) if any(counts.values()) else "Neutral"
+                dom_style = style_for(dom_mood)
 
-                c1, c2 = st.columns(2)
-                with c1:
-                    st.write("**Mood Breakdown**")
-                    fig = donut_chart(counts)
-                    if fig: st.pyplot(fig)
-                    else: st.bar_chart(counts)
-                with c2:
-                    st.write("**Mood Trend Over Time**")
+                day_set = {h["mood_date"] for h in history_all_raw}
+                streak = 0
+                day_ptr = today
+                if day_ptr not in day_set:
+                    day_ptr = date.fromordinal(day_ptr.toordinal() - 1)
+                while day_ptr in day_set:
+                    streak += 1
+                    day_ptr = date.fromordinal(day_ptr.toordinal() - 1)
+
+                m1, m2, m3, m4 = st.columns(4)
+                with m1:
+                    status_badge = "High Morale ✨" if overall_score >= 60 else ("Balanced ⚖️" if overall_score >= 35 else "Needs Care 💙")
+                    metric_tile("Wellness Index", f"{overall_score}%", status_badge)
+                with m2:
+                    metric_tile("Dominant Mood", f"{dom_style['emoji']} {dom_mood}", f"{counts[dom_mood]} times ({int(100*counts[dom_mood]/max(1, tot_count))}%)")
+                with m3:
+                    metric_tile("Total Check-Ins", f"{tot_count} Logs", f"In {filter_range}")
+                with m4:
+                    metric_tile("Active Streak", f"{streak} Days", "Consecutive Check-ins")
+
+                st.write("")
+
+                # --- Main Visual Analytics Grid ---
+                c_chart1, c_chart2 = st.columns([1.1, 1.3])
+                with c_chart1:
+                    st.markdown("<div style='font-size:14px; font-weight:800; color:#1E1E2F; margin-bottom:8px;'>🍩 Emotional State Distribution</div>", unsafe_allow_html=True)
+                    fig_donut = donut_chart(counts, size=3.8)
+                    if fig_donut:
+                        show_pyplot(fig_donut)
+                    else:
+                        st.bar_chart(counts)
+
+                with c_chart2:
+                    st.markdown("<div style='font-size:14px; font-weight:800; color:#1E1E2F; margin-bottom:8px;'>📈 Mood & Valence Trajectory Over Time</div>", unsafe_allow_html=True)
                     by_date = {}
-                    for h in history:
-                        d = h["mood_date"]
+                    for h in reversed(history):
+                        d = str(h["mood_date"])
                         by_date.setdefault(d, []).append(MOOD_TO_NUM.get(h["sentiment"], 0))
-                    trend = {str(d): sum(v) / len(v) for d, v in sorted(by_date.items())}
-                    st.line_chart(trend)
-                st.markdown("</div>", unsafe_allow_html=True)
+                    trend = {d: sum(v) / len(v) for d, v in by_date.items()}
+                    fig_trend = render_dashboard_trend_chart(trend)
+                    if fig_trend:
+                        show_pyplot(fig_trend)
+                    else:
+                        st.line_chart(trend)
+
+                # --- Secondary Row: Day-of-Week Rhythm & Balance Breakdown ---
+                st.write("")
+                c_sub1, c_sub2 = st.columns([1.1, 1.1])
+                with c_sub1:
+                    st.markdown("<div style='font-size:14px; font-weight:800; color:#1E1E2F; margin-bottom:8px;'>📅 Weekly Check-in Rhythm (Days of Week)</div>", unsafe_allow_html=True)
+                    fig_dow = render_day_of_week_chart(history)
+                    if fig_dow:
+                        show_pyplot(fig_dow)
+                    else:
+                        st.caption("Not enough logs across the week yet.")
+
+                with c_sub2:
+                    st.markdown("<div style='font-size:14px; font-weight:800; color:#1E1E2F; margin-bottom:8px;'>⚖️ Sentiment Ratio Balance</div>", unsafe_allow_html=True)
+                    pos_pct = int(100 * pos_count / tot_count) if tot_count else 0
+                    neu_count = sum(1 for h in history if h["sentiment"] in ("Normal", "Neutral"))
+                    neu_pct = int(100 * neu_count / tot_count) if tot_count else 0
+                    distress_count = tot_count - pos_count - neu_count
+                    distress_pct = max(0, 100 - pos_pct - neu_pct)
+
+                    st.markdown(
+                        clean_html(f"""
+                        <div style='background:#FAF9FE; border-radius:14px; padding:16px; border:1px solid #EAE6FA;'>
+                            <div style='margin-bottom:12px;'>
+                                <div style='display:flex; justify-content:space-between; font-size:12.5px; font-weight:700; color:#007955;'>
+                                    <span>😄 Positive & Uplifting</span>
+                                    <span>{pos_pct}% ({pos_count})</span>
+                                </div>
+                                <div style='height:8px; background:#E2E8F0; border-radius:4px; margin-top:4px; overflow:hidden;'>
+                                    <div style='width:{pos_pct}%; height:100%; background:#00B894; border-radius:4px;'></div>
+                                </div>
+                            </div>
+                            <div style='margin-bottom:12px;'>
+                                <div style='display:flex; justify-content:space-between; font-size:12.5px; font-weight:700; color:#5A49E0;'>
+                                    <span>🙂 Neutral & Calm Focus</span>
+                                    <span>{neu_pct}% ({neu_count})</span>
+                                </div>
+                                <div style='height:8px; background:#E2E8F0; border-radius:4px; margin-top:4px; overflow:hidden;'>
+                                    <div style='width:{neu_pct}%; height:100%; background:#6C5CE7; border-radius:4px;'></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div style='display:flex; justify-content:space-between; font-size:12.5px; font-weight:700; color:#D63031;'>
+                                    <span>😟 Tension / Stress / Low</span>
+                                    <span>{distress_pct}% ({distress_count})</span>
+                                </div>
+                                <div style='height:8px; background:#E2E8F0; border-radius:4px; margin-top:4px; overflow:hidden;'>
+                                    <div style='width:{distress_pct}%; height:100%; background:#FF7675; border-radius:4px;'></div>
+                                </div>
+                            </div>
+                        </div>
+                        """),
+                        unsafe_allow_html=True
+                    )
+
+                # --- Dynamic AI Coach Insights Card ---
+                st.write("")
+                if overall_score >= 60:
+                    ai_rec_title = "🌟 Strong Emotional Resilience Detected"
+                    ai_rec_body = "Your mood logs reflect consistent high energy and positive valence. Continue your regular grounding habits, take active micro-breaks, and sustain this healthy rhythm."
+                    ai_rec_tip = "💡 <b>Pro Tip:</b> Anchor what works best for you — whether it is morning journaling or evening walks — to maintain balance during busy project sprints."
+                    ai_color = "#00B894"
+                    ai_bg = "#F0FDF4"
+                elif overall_score >= 35:
+                    ai_rec_title = "⚖️ Steady & Stable Baseline"
+                    ai_rec_body = "Your emotional state is well-balanced with routine focus. Incorporating structured relaxation and 2-minute breathwork can elevate daytime vitality."
+                    ai_rec_tip = "💡 <b>Pro Tip:</b> Try the <b>Box Breathing</b> or <b>Desk Ergonomics</b> tool in Wellness Chat when experiencing mid-day focus fatigue."
+                    ai_color = "#6C5CE7"
+                    ai_bg = "#FAF9FE"
+                else:
+                    ai_rec_title = "💙 Gentle Support & Care Recommended"
+                    ai_rec_body = "We noticed elevated low or stress logs over recent check-ins. Remember that your well-being comes first — give yourself permission to pace your workload gently."
+                    ai_rec_tip = "💡 <b>Recommended Action:</b> Try the <b>1-Min Worry Reframer</b> or connect with our AI Coach in <b>Wellness Chat</b> for guided relief."
+                    ai_color = "#D63031"
+                    ai_bg = "#FFF5F5"
+
+                st.markdown(
+                    clean_html(f"""
+                    <div style='background:{ai_bg}; border:1px solid {ai_color}; border-radius:14px; padding:18px 20px;'>
+                        <div style='font-size:15px; font-weight:800; color:{ai_color}; display:flex; align-items:center; gap:8px;'>
+                            {ai_rec_title}
+                        </div>
+                        <div style='font-size:13px; color:#2D3748; margin-top:6px; line-height:1.5;'>
+                            {ai_rec_body}
+                        </div>
+                        <div style='font-size:12.5px; color:#4A5568; margin-top:10px; padding-top:8px; border-top:1px dashed #CBD5E0;'>
+                            {ai_rec_tip}
+                        </div>
+                    </div>
+                    """),
+                    unsafe_allow_html=True
+                )
+
+                # --- Recent History & CSV Export Expander ---
+                st.write("")
+                with st.expander("📜 View Detailed Mood History & Data Export", expanded=False):
+                    table_data = [{
+                        "Date": str(h["mood_date"]),
+                        "Time": h["created_at"].strftime("%H:%M") if h.get("created_at") else "—",
+                        "Sentiment": f"{style_for(h['sentiment'])['emoji']} {h['sentiment']}",
+                        "Emotion": h.get("emotion") or "—",
+                        "Score": f"{h.get('compound_score', 0.0):+.2f}" if h.get("compound_score") is not None else "—",
+                        "Journal Entry / Note": (h.get("journal_text") or "Quick Check-in")[:90] + ("..." if len(h.get("journal_text") or "") > 90 else "")
+                    } for h in history]
+
+                    df_hist = pd.DataFrame(table_data)
+                    st.dataframe(df_hist, use_container_width=True)
+
+                    csv_exp = df_hist.to_csv(index=False).encode('utf-8')
+                    st.download_button(
+                        label="📥 Download Mood History (CSV)",
+                        data=csv_exp,
+                        file_name=f"moodmentor_history_{datetime.now().strftime('%Y%m%d')}.csv",
+                        mime="text/csv"
+                    )
 
     else:
         # Manager section
         section = st.session_state.nav
         if section == "Dashboard":
             history_all = get_all_employee_mood_logs(limit_days=30)
-            st.markdown('<div class="mm-card">', unsafe_allow_html=True)
-            st.subheader("📊 Organization Mood Analytics (Past 30 Days)")
             if not history_all:
                 st.info("No employee logs found for the last 30 days.")
             else:
                 counts = {label: 0 for label in MOOD_LABELS}
                 for h in history_all:
-                    if h["sentiment"] in counts: counts[h["sentiment"]] += 1
+                    if h["sentiment"] in counts:
+                        counts[h["sentiment"]] += 1
 
-                c1, c2 = st.columns(2)
+                pos_count = sum(1 for h in history_all if h["sentiment"] in ("Amazing", "Happy", "Very Happy", "Positive"))
+                tot_count = len(history_all)
+                team_score = int(100 * pos_count / tot_count) if tot_count > 0 else 0
+
+                m1, m2, m3, m4 = st.columns(4)
+                with m1:
+                    metric_tile("Team Morale Index", f"{team_score}%", "High" if team_score >= 60 else "Attention needed")
+                with m2:
+                    unique_emps = len({h["username"] for h in history_all})
+                    metric_tile("Active Employees", f"{unique_emps}", "Logged this month")
+                with m3:
+                    metric_tile("Total Submissions", f"{tot_count}", "Past 30 days")
+                with m4:
+                    dom_m = max(counts, key=counts.get) if any(counts.values()) else "Neutral"
+                    metric_tile("Top Team Mood", f"{style_for(dom_m)['emoji']} {dom_m}")
+
+                st.write("")
+                c1, c2 = st.columns([1.1, 1.3])
                 with c1:
-                    st.write("**Team Mood Distribution**")
-                    fig = donut_chart(counts)
-                    if fig: st.pyplot(fig)
-                    else: st.bar_chart(counts)
+                    st.markdown("<div style='font-size:14px; font-weight:800; color:#1E1E2F; margin-bottom:8px;'>🍩 Team Mood Distribution</div>", unsafe_allow_html=True)
+                    fig = donut_chart(counts, size=3.8)
+                    if fig:
+                        show_pyplot(fig)
+                    else:
+                        st.bar_chart(counts)
                 with c2:
-                    st.write("**Daily Average Team Mood**")
+                    st.markdown("<div style='font-size:14px; font-weight:800; color:#1E1E2F; margin-bottom:8px;'>📈 Daily Average Team Valence Trajectory</div>", unsafe_allow_html=True)
                     by_date = {}
-                    for h in history_all:
-                        d = h["mood_date"]
+                    for h in reversed(history_all):
+                        d = str(h["mood_date"])
                         by_date.setdefault(d, []).append(MOOD_TO_NUM.get(h["sentiment"], 0))
-                    trend = {str(d): sum(v) / len(v) for d, v in sorted(by_date.items())}
-                    st.line_chart(trend)
-            st.markdown("</div>", unsafe_allow_html=True)
+                    trend = {d: sum(v) / len(v) for d, v in by_date.items()}
+                    fig_trend = render_dashboard_trend_chart(trend)
+                    if fig_trend:
+                        show_pyplot(fig_trend)
+                    else:
+                        st.line_chart(trend)
         else:
-            st.markdown('<div class="mm-card">', unsafe_allow_html=True)
-            st.subheader("📊 Manager Insights Dashboard")
+            st.subheader("📊 Manager Insights & Team Log Feed")
             latest = get_latest_mood_per_employee()
             if latest:
                 table_rows = [{
@@ -1644,7 +2012,6 @@ if st.session_state.token and st.session_state.page != "welcome":
                 st.dataframe(table_rows, use_container_width=True)
             else:
                 st.info("No employee mood logs available yet.")
-            st.markdown("</div>", unsafe_allow_html=True)
 
     st.stop()
 

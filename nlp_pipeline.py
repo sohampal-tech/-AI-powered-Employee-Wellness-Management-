@@ -51,25 +51,19 @@ GOEMOTIONS_TO_APP_LABEL = {
     "curiosity": "Neutral", "desire": "Neutral",
 }
 
+import os
+import gc
+
 def _get_nlp():
     global _nlp
     if _nlp is None:
         try:
             import spacy
-            _nlp = spacy.load("xx_sent_ud_sm")
+            _nlp = spacy.blank("en")
+            if "sentencizer" not in _nlp.pipe_names:
+                _nlp.add_pipe("sentencizer")
         except Exception:
-            try:
-                import spacy
-                _nlp = spacy.blank("en")
-            except Exception:
-                _nlp = None
-
-        if _nlp is not None:
-            if "parser" not in _nlp.pipe_names and "sentencizer" not in _nlp.pipe_names:
-                try:
-                    _nlp.add_pipe("sentencizer")
-                except Exception:
-                    pass
+            _nlp = None
     return _nlp
 
 def _get_vader():
@@ -84,6 +78,17 @@ def _get_vader():
 
 def _get_qwen():
     global _qwen_model, _qwen_tokenizer
+    # Only load heavy in-memory LLM if CUDA GPU is available or explicitly enabled via env var
+    # This prevents OOM on constrained cloud environments like Streamlit Cloud (1GB RAM limit)
+    enable_heavy_llm = os.getenv("ENABLE_HEAVY_LLM", "0") in ("1", "true", "True")
+    if not enable_heavy_llm:
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return None, None
+        except Exception:
+            return None, None
+
     if _qwen_model is None:
         try:
             import torch
@@ -93,6 +98,7 @@ def _get_qwen():
                 QWEN_MODEL_NAME,
                 torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
                 device_map="auto" if torch.cuda.is_available() else None,
+                low_cpu_mem_usage=True
             )
         except Exception:
             _qwen_model, _qwen_tokenizer = None, None
@@ -100,6 +106,15 @@ def _get_qwen():
 
 def _get_bert_emotion_pipeline():
     global _bert_emotion_pipeline
+    enable_heavy_bert = os.getenv("ENABLE_HEAVY_BERT", "0") in ("1", "true", "True")
+    if not enable_heavy_bert:
+        try:
+            import torch
+            if not torch.cuda.is_available():
+                return None
+        except Exception:
+            return None
+
     if _bert_emotion_pipeline is None:
         try:
             import torch
@@ -116,11 +131,11 @@ def _get_bert_emotion_pipeline():
 
 def _lexicon_fallback_emotion_scores(text: str, compound: float = 0.0) -> dict:
     t = (text or "").lower()
-    scores = {label: 0.06 for label in EMOTION_LABELS}
+    scores = {label: 0.05 for label in EMOTION_LABELS}
     
     keywords = {
         "Happy": ["happy", "good", "great", "awesome", "love", "joy", "excited", "glad", "wonderful", "enjoy", "positive", "productive", "success", "pleased"],
-        "Sad": ["sad", "depressed", "unhappy", "down", "cry", "grief", "lonely", "hopeless", "disappointed", "sorrow", "miss", "lost", "tired", "exhausted"],
+        "Sad": ["sad", "depressed", "unhappy", "down", "cry", "crying", "grief", "lonely", "hopeless", "disappointed", "sorrow", "miss", "lost", "tired", "exhausted", "hurt", "broken", "wilted"],
         "Stress": ["stress", "stressed", "overwhelm", "pressure", "burnout", "busy", "hectic", "anxious", "deadline", "tension", "heavy", "struggling"],
         "Angry": ["angry", "mad", "furious", "annoyed", "irritated", "frustrated", "hate", "rage", "upset", "unfair", "conflict"],
         "Fear": ["fear", "scared", "afraid", "worried", "panic", "nervous", "dread", "terror", "risk", "threat"],
@@ -132,15 +147,19 @@ def _lexicon_fallback_emotion_scores(text: str, compound: float = 0.0) -> dict:
             if kw in t:
                 scores[emo] += 0.35
                 
-    if compound >= 0.15:
-        scores["Happy"] += compound * 1.6
-        scores["Neutral"] += 0.15
+    if compound >= 0.10:
+        scores["Happy"] += compound * 1.8
+        scores["Neutral"] *= max(0.1, 1.0 - compound)
+        for neg in ["Sad", "Stress", "Angry", "Fear"]:
+            scores[neg] *= max(0.05, 1.0 - compound)
     elif compound <= -0.05:
         abs_c = abs(compound)
-        scores["Sad"] += abs_c * 1.4
-        scores["Stress"] += abs_c * 1.0
-        scores["Angry"] += abs_c * 0.7
-        scores["Fear"] += abs_c * 0.5
+        scores["Sad"] += abs_c * 1.5
+        scores["Stress"] += abs_c * 0.8
+        scores["Angry"] += abs_c * 0.6
+        scores["Fear"] += abs_c * 0.4
+        scores["Neutral"] *= max(0.05, 1.0 - abs_c * 1.5)
+        scores["Happy"] *= max(0.05, 1.0 - abs_c)
     else:
         scores["Neutral"] += 0.65
         
@@ -202,9 +221,12 @@ def process_employee_feedback(text: str) -> dict:
     try:
         import emoji
         emoji_list = [ch for ch in normalized_text if ch in emoji.EMOJI_DATA]
-        cleaned_text = emoji.replace_emoji(normalized_text, replace="")
+        # Demojize converts emojis to text (e.g. 😭 -> crying_face) so NLP and VADER understand emoji emotions
+        demojized_text = emoji.demojize(normalized_text, delimiters=(" ", " ")).replace("_", " ")
+        cleaned_text = emoji.replace_emoji(normalized_text, replace=" ")
     except Exception:
         emoji_list = []
+        demojized_text = normalized_text
         cleaned_text = normalized_text
 
     cleaned_text = re.sub(r"https?://\S+|www\.\S+", " ", cleaned_text)
@@ -212,28 +234,35 @@ def process_employee_feedback(text: str) -> dict:
     cleaned_text = re.sub(r"@\w+|#\w+", " ", cleaned_text)
     cleaned_text = re.sub(r"\s+", " ", cleaned_text).strip()
 
+    demojized_text = re.sub(r"https?://\S+|www\.\S+", " ", demojized_text)
+    demojized_text = re.sub(r"\S+@\S+", " ", demojized_text)
+    demojized_text = re.sub(r"@\w+|#\w+", " ", demojized_text)
+    demojized_text = re.sub(r"\s+", " ", demojized_text).strip()
+
+    analysis_input = demojized_text if demojized_text else cleaned_text
+
     if nlp is not None:
-        doc = nlp(cleaned_text)
+        doc = nlp(cleaned_text or analysis_input)
         try:
             sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
         except Exception:
-            sentences = [s.strip() for s in cleaned_text.split(".") if s.strip()] or [cleaned_text]
+            sentences = [s.strip() for s in (cleaned_text or analysis_input).split(".") if s.strip()] or [analysis_input]
         original_tokens = [t.text for t in doc if not t.is_space]
         clean_tokens = [t.text for t in doc if not t.is_punct and not t.is_space and not t.like_num]
     else:
-        sentences = [s.strip() for s in cleaned_text.split(".") if s.strip()] or [cleaned_text]
-        original_tokens = cleaned_text.split()
+        sentences = [s.strip() for s in (cleaned_text or analysis_input).split(".") if s.strip()] or [analysis_input]
+        original_tokens = (cleaned_text or analysis_input).split()
         clean_tokens = [t for t in original_tokens if t.isalnum()]
 
     selected_stopwords = _get_stopwords(language)
     filtered_tokens = [t for t in clean_tokens if t.lower() not in selected_stopwords]
-    final_preprocessed_text = " ".join(filtered_tokens) or cleaned_text
+    final_preprocessed_text = " ".join(filtered_tokens) or analysis_input
 
     try:
         from deep_translator import GoogleTranslator
-        translated_text = GoogleTranslator(source="auto", target="en").translate(final_preprocessed_text)
+        translated_text = GoogleTranslator(source="auto", target="en").translate(analysis_input)
     except Exception:
-        translated_text = final_preprocessed_text
+        translated_text = analysis_input
 
     if nlp is not None:
         english_doc = nlp(translated_text)
@@ -243,6 +272,7 @@ def process_employee_feedback(text: str) -> dict:
         lemmatized_text = translated_text
 
     if vader is not None:
+        # VADER evaluates translated text + emojis for complete sentiment polarity
         sentiment_scores = vader.polarity_scores(translated_text)
         compound_score = sentiment_scores["compound"]
     else:
@@ -259,21 +289,47 @@ def process_employee_feedback(text: str) -> dict:
     bert_result = _bert_emotion(translated_text, compound=compound_score)
     emotion_scores = dict(bert_result["scores"])
     final_emotion_label = bert_result["emotion"]
-    emotion_confidence = bert_result["confidence"]
 
-    # BERT's "Neutral" bucket sums 5 GoEmotions sub-labels (neutral,
-    # realization, surprise, curiosity, desire) vs. 1-4 for the other
-    # buckets, so on short/ambiguous text it wins the argmax by default
-    # even when VADER clearly reads the text as negative (e.g. "stressed").
-    # Override the label (and use VADER's magnitude for urgency instead of
-    # the emotion model's own, less-reliable-in-this-case confidence) so
-    # what's displayed/stored/charted/recommended is internally consistent.
-    if final_emotion_label == "Neutral" and compound_score <= -0.05:
-        final_emotion_label = "Sad"
-        emotion_confidence = max(emotion_scores.get("Sad", 0.0), min(abs(compound_score), 0.85))
-        emotion_scores["Sad"] = emotion_confidence
-        tot = sum(emotion_scores.values()) or 1.0
-        emotion_scores = {k: round(v / tot, 4) for k, v in emotion_scores.items()}
+    # --- Calibrate Emotion Matrix & Suppress Neutral Discrepancy ---
+    if compound_score <= -0.05:
+        abs_c = abs(compound_score)
+        # Strongly suppress Neutral and Happy when sentiment is negative
+        neutral_factor = max(0.02, (1.0 - abs_c) ** 2)
+        happy_factor = max(0.01, (1.0 - abs_c) ** 2)
+        emotion_scores["Neutral"] = emotion_scores.get("Neutral", 0.0) * neutral_factor
+        emotion_scores["Happy"] = emotion_scores.get("Happy", 0.0) * happy_factor
+        
+        # Determine dominant negative emotion
+        neg_candidates = {k: emotion_scores.get(k, 0.0) for k in ["Sad", "Stress", "Angry", "Fear"]}
+        best_neg = max(neg_candidates, key=neg_candidates.get) if max(neg_candidates.values()) > 0.0 else "Sad"
+        
+        # Allocate boost to negative emotions, favoring the primary negative emotion
+        boost_amount = abs_c * 0.85
+        emotion_scores[best_neg] = emotion_scores.get(best_neg, 0.0) + boost_amount
+        
+        for k in ["Sad", "Stress", "Angry", "Fear"]:
+            if k != best_neg:
+                emotion_scores[k] = emotion_scores.get(k, 0.0) * (1.0 + abs_c * 0.5)
+
+    elif compound_score >= 0.05:
+        c = compound_score
+        # Strongly suppress Neutral and negative emotions when sentiment is positive
+        neutral_factor = max(0.02, (1.0 - c) ** 2)
+        neg_factor = max(0.01, (1.0 - c) ** 2)
+        emotion_scores["Neutral"] = emotion_scores.get("Neutral", 0.0) * neutral_factor
+        for neg_emo in ["Sad", "Stress", "Angry", "Fear"]:
+            emotion_scores[neg_emo] = emotion_scores.get(neg_emo, 0.0) * neg_factor
+            
+        boost_amount = c * 0.85
+        emotion_scores["Happy"] = emotion_scores.get("Happy", 0.0) + boost_amount
+
+    # Re-normalize emotion_scores to strictly sum to 1.0 (100%)
+    tot = sum(emotion_scores.values()) or 1.0
+    emotion_scores = {k: round(v / tot, 4) for k, v in emotion_scores.items()}
+    
+    # Align final label and confidence directly with the highest calibrated bar
+    final_emotion_label = max(emotion_scores, key=emotion_scores.get)
+    emotion_confidence = emotion_scores[final_emotion_label]
 
     final_emotion = f"{final_emotion_label} {EMOTION_EMOJI.get(final_emotion_label, '')}"
     return {
