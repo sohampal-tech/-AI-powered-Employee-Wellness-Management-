@@ -1,4 +1,4 @@
-opencv-python-headless
+opencv-python-headless<5
 python-dotenv
 google-generativeai
 psycopg2-binary
